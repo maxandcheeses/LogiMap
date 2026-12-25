@@ -7,6 +7,21 @@ desktop switching, Mission Control, media keys, shortcuts or apps. No dependenci
 Only the thumb button is customized at first; the others keep their normal behaviour until you turn
 on "Customize this button".
 
+## Tested with
+
+- MX Master 3 on a Logitech Unifying USB receiver
+- macOS 27.3 on a Mac with Apple silicon
+
+LogiMap is written to support these too, but they haven't been tried on real hardware:
+
+- Bluetooth, Logi Bolt receivers and other MX mice
+- macOS 14 to 26, and Intel Macs
+- multiple displays and full-screen desktops
+- the "Keyboard shortcuts" desktop method
+
+Desktop switching without permissions relies on private parts of macOS, so a macOS update could break it. If that
+happens, choose the "Keyboard shortcuts" method in Settings › General.
+
 ## Install
 
     ./scripts/install.sh
