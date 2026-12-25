@@ -579,7 +579,7 @@ final class LogicTests: XCTestCase {
         model.status = .ready("Wireless Mouse MX Master 3", [:])
         let window = SettingsWindow(model: model)
         let toolbar = try XCTUnwrap(window.toolbar)
-        XCTAssertEqual(toolbar.items.map(\.label), ["Buttons", "Mouse", "General"])
+        XCTAssertEqual(toolbar.items.map(\.label), ["Buttons", "Mouse", "General", "About"])
         XCTAssertEqual(window.title, "Buttons")
         var heights: [CGFloat] = []
         for item in toolbar.items {
@@ -599,7 +599,7 @@ final class LogicTests: XCTestCase {
                 try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(path)-Window-\(item.label)-\(name).png"))
             }
         }
-        XCTAssertEqual(Set(heights).count, 3, "the window resizes to fit each page")
+        XCTAssertEqual(Set(heights).count, 4, "the window resizes to fit each page")
         window.close()
     }
 

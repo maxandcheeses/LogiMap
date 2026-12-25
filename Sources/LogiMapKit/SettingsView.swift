@@ -4,13 +4,14 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     enum Tab: String, CaseIterable {
-        case buttons = "Buttons", mouse = "Mouse", general = "General"
+        case buttons = "Buttons", mouse = "Mouse", general = "General", about = "About"
 
         var symbol: String {
             switch self {
             case .buttons: "hand.tap"
             case .mouse: "computermouse"
             case .general: "gearshape"
+            case .about: "info.circle"
             }
         }
     }
@@ -23,15 +24,18 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                StatusRow(model: model)
-                if tab == .general || model.listenRequired { inputMonitoring }
-                if tab == .general || model.controlRequired { accessibility }
+            if tab != .about {
+                Section {
+                    StatusRow(model: model)
+                    if tab == .general || model.listenRequired { inputMonitoring }
+                    if tab == .general || model.controlRequired { accessibility }
+                }
             }
             switch tab {
             case .buttons: buttons
             case .mouse: MouseSettings(model: model)
             case .general: general
+            case .about: AboutPage(model: model)
             }
         }
         .formStyle(.grouped)
@@ -131,6 +135,45 @@ struct SettingsView: View {
         case .clickOnly: return "This mouse only supports clicks on this button, not hold + move."
         case nil: return nil
         }
+    }
+}
+
+private struct AboutPage: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Section {
+            VStack(spacing: 6) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+                    .accessibilityHidden(true)
+                Text("LogiMap").font(.title.bold())
+                Text("Made by Maxwell Luong")
+                Text("Remap your Logitech mouse’s buttons, swipe between desktops with the thumb button, and adjust how the mouse feels.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 360)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+        }
+        Section {
+            LabeledContent("Version", value: Self.version)
+            LabeledContent("macOS", value: Self.system)
+            if case .ready = model.status { LabeledContent("Mouse", value: model.statusTitle) }
+        } footer: {
+            Text("LogiMap is an independent app. It isn’t made or endorsed by Logitech.")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+        .textSelection(.enabled)
+    }
+
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+    }
+    private static var system: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(version.majorVersion).\(version.minorVersion)" + (version.patchVersion > 0 ? ".\(version.patchVersion)" : "")
     }
 }
 
