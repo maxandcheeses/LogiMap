@@ -75,3 +75,7 @@ from System Settings › Keyboard (including custom ones) and needs Accessibilit
 ## Tests
 
     swift test
+
+## License
+
+[MIT](LICENSE). LogiMap is an independent app; it is not made or endorsed by Logitech.
