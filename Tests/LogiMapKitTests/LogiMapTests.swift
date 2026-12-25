@@ -789,6 +789,11 @@ final class LogicTests: XCTestCase {
         }
     }
 
+    /// A typo here would send people's money to someone else.
+    @MainActor func testCoffeeLink() {
+        XCTAssertEqual(AboutPage.coffee.absoluteString, "https://buymeacoffee.com/maxwellluong")
+    }
+
     @MainActor func testMenuContentsAndIcon() throws {
         guard ProcessInfo.processInfo.environment["UI_TESTS"] != nil else { throw XCTSkip("UI_TESTS not set") }
         _ = NSApplication.shared

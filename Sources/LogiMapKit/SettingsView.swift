@@ -138,7 +138,7 @@ struct SettingsView: View {
     }
 }
 
-private struct AboutPage: View {
+struct AboutPage: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -152,6 +152,12 @@ private struct AboutPage: View {
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 360)
+                Button { NSWorkspace.shared.open(Self.coffee) } label: {
+                    Label("Buy Me a Coffee", systemImage: "cup.and.saucer.fill")
+                }
+                .controlSize(.large)
+                .help(Self.coffee.absoluteString)
+                .padding(.top, 8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
@@ -167,6 +173,8 @@ private struct AboutPage: View {
         }
         .textSelection(.enabled)
     }
+
+    static let coffee = URL(string: "https://buymeacoffee.com/maxwellluong")!
 
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"

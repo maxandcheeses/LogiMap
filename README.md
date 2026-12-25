@@ -9,8 +9,10 @@ on "Customize this button".
 
 ## Install
 
-    ./scripts/build-app.sh /Applications
-    open /Applications/LogiMap.app
+    ./scripts/install.sh
+
+This checks for an Apple Development certificate, walks you through getting one if needed, then builds,
+signs, installs and opens LogiMap. Use `--check` to only check, or `--ad-hoc` to go without a certificate.
 
 With a USB receiver and the default actions, no permissions are needed. LogiMap asks only when required:
 
@@ -20,8 +22,7 @@ With a USB receiver and the default actions, no permissions are needed. LogiMap 
 
 Without a certificate the build is signed ad hoc, and macOS forgets these permissions after each
 rebuild. A free Apple account fixes that: in Xcode › Settings, add your Apple account, open Manage
-Certificates for your Personal Team, and add an Apple Development certificate. The build script then
-uses it automatically. If a permission looks granted but doesn't work, remove LogiMap from the
+Certificates for your Personal Team, and add an Apple Development certificate. `install.sh` guides you through it. If a permission looks granted but doesn't work, remove LogiMap from the
 list and add it again.
 
 ## Mouse settings
