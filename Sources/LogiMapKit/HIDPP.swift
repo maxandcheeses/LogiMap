@@ -168,6 +168,9 @@ final class ButtonSession {
 
     private(set) var state: State { didSet { onState?(state) } }
     private(set) var name: String?
+    /// Differs between two mice of the same model, and is the same over a receiver and Bluetooth. Old mice have none.
+    private(set) var unitID: String?
+    private var checkedUnitID = false
     private(set) var info = MouseInfo() { didSet { if info != oldValue { onInfo?() } } }
     var onInfo: (() -> Void)?
     /// Applied whenever the mouse connects.
@@ -182,6 +185,7 @@ final class ButtonSession {
 
     private static let reprogControls: UInt16 = 0x1B04
     private static let wirelessStatus: UInt16 = 0x1D4B
+    private static let deviceInformation: UInt16 = 0x0003
     private static let deviceName: UInt16 = 0x0005
     private static let adjustableDPI: UInt16 = 0x2201
     private static let smartShift: UInt16 = 0x2110
@@ -233,6 +237,7 @@ final class ButtonSession {
     func linkChanged(up: Bool, sameDevice: Bool) {
         if !sameDevice { 
             (controlsIndex, statusIndex, capabilities, name, diverted) = (nil, nil, nil, nil, [])
+            (unitID, checkedUnitID) = (nil, false)
             (dpiIndex, wheel, thumbWheelIndex, battery, info) = (nil, nil, nil, nil, MouseInfo())
         }
         if up {
@@ -299,6 +304,10 @@ final class ButtonSession {
         let capabilities = try await loadCapabilities(controls)
         if capabilities.isEmpty { throw HIDPPClient.Failure.unsupportedFeature }
         if name == nil { name = try? await loadName() }
+        if !checkedUnitID {
+            unitID = try await loadUnitID()
+            checkedUnitID = true
+        }
         try Task.checkCancellation()
         state = .configuring
 
@@ -436,6 +445,19 @@ final class ButtonSession {
         info.battery = params[0] == 0 ? nil : Int(params[0])
         info.fullyCharged = params[2] == 3 // "charge complete" in both
         info.charging = (1...(battery?.unified == true ? 3 : 4)).contains(params[2])
+    }
+
+    /// Nil if the mouse has none. A mouse that didn't answer throws instead, so it's never mistaken for one without.
+    private func loadUnitID() async throws -> String? {
+        do {
+            let reply = try await client.request(try await client.index(of: Self.deviceInformation), 0)
+            let id = reply[1...4]
+            return Set(id) == [0] || Set(id) == [0xFF] ? nil : id.map { String(format: "%02X", $0) }.joined()
+        } catch HIDPPClient.Failure.unsupportedFeature {
+            return nil
+        } catch HIDPPClient.Failure.device(let code) where code != Self.busy {
+            return nil
+        }
     }
 
     private func loadName() async throws -> String {

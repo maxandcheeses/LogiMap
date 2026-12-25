@@ -296,8 +296,7 @@ extension AppModel {
         case .searching: "No mouse connected"
         case .waiting: "Waiting for the mouse"
         case .connecting(let name), .ready(let name, _), .failed(let name, _):
-            // Receivers report "Wireless Mouse MX Master 3".
-            name.hasPrefix("Wireless Mouse ") ? String(name.dropFirst("Wireless Mouse ".count)) : name
+            KnownMouse.modelName(name)
         }
     }
 

@@ -25,6 +25,10 @@ final class AppModel: ObservableObject {
     /// Settings read from the mouse, while one is connected.
     @Published var mouse: MouseInfo?
     @Published var link: MouseMonitor.Link?
+    /// IDs. A mouse stays in here for a moment after it's gone, so brief dropouts don't show.
+    @Published private(set) var connectedMice: Set<String> = []
+    var goneDelay: Duration = .seconds(5)
+    private var goneTask: Task<Void, Never>?
     @Published private(set) var native = NativeMouseSettings.read()
 
     private let monitor = MouseMonitor()
@@ -46,6 +50,7 @@ final class AppModel: ObservableObject {
             if self?.mouse != info { self?.mouse = info }
             if self?.link != link { self?.link = link }
         }
+        monitor.onMice = { [weak self] in self?.updateMice($0) }
         monitor.preferences = config.mousePreferences
         monitor.start(config.diversions)
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -53,6 +58,42 @@ final class AppModel: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.monitor.refresh() }
         }
+    }
+
+    func updateMice(_ mice: Set<KnownMouse>) {
+        let current = Set(mice.map(\.id))
+        goneTask?.cancel()
+        goneTask = nil
+        if !current.isSubset(of: connectedMice) { connectedMice.formUnion(current) }
+
+        var new = config
+        for mouse in mice.sorted(by: { $0.id < $1.id }) where !new.knownMice.contains(where: { $0.id == mouse.id }) {
+            if let index = new.knownMice.firstIndex(where: { $0.id == mouse.name }) {
+                // Known only by name until now.
+                new.knownMice[index] = mouse
+                if new.iconMice.remove(mouse.name) != nil { new.iconMice.insert(mouse.id) }
+            } else {
+                // "Specific mice" was chosen before any had been seen.
+                if new.iconVisibility == .specificMouse, config.knownMice.isEmpty { new.iconMice.insert(mouse.id) }
+                new.knownMice.append(mouse)
+            }
+        }
+        if new != config { config = new }
+        guard connectedMice != current else { return }
+        goneTask = Task { [weak self, goneDelay] in
+            try? await Task.sleep(for: goneDelay)
+            if !Task.isCancelled { self?.connectedMice = current }
+        }
+    }
+
+    /// Connected ones first. Mice of the same model get the end of their ID to tell them apart.
+    var miceToChoose: [(id: String, label: String, connected: Bool)] {
+        let mice = config.knownMice.map { mouse in
+            let twins = config.knownMice.filter { $0.name == mouse.name }.count > 1
+            return (id: mouse.id, label: twins && mouse.id != mouse.name ? "\(mouse.name) (\(mouse.id.suffix(4)))" : mouse.name,
+                    connected: connectedMice.contains(mouse.id))
+        }.sorted { $0.label < $1.label }
+        return mice.filter(\.connected) + mice.filter { !$0.connected }
     }
 
     func stop() { monitor.restore() }

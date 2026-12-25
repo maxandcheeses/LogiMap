@@ -116,10 +116,45 @@ struct MousePreferences: Equatable {
     var thumbWheelReversed: Bool?
 }
 
+/// One particular mouse, not just its model.
+struct KnownMouse: Codable, Hashable {
+    /// The mouse's own unit ID, or its name if it has none.
+    let id: String
+    let name: String
+
+    init(unitID: String?, name: String) {
+        self.name = Self.modelName(name)
+        id = unitID ?? self.name
+    }
+
+    /// Receivers report "Wireless Mouse MX Master 3".
+    static func modelName(_ name: String) -> String {
+        name.hasPrefix("Wireless Mouse ") ? String(name.dropFirst("Wireless Mouse ".count)) : name
+    }
+}
+
+/// When the menu bar icon is there. Without it the app runs invisibly in the background.
+public enum IconVisibility: String, Codable, CaseIterable, Identifiable {
+    case always, anyMouse, specificMouse, never
+
+    public var id: Self { self }
+    var title: String {
+        switch self {
+        case .always: "Always"
+        case .anyMouse: "With any connected mouse"
+        case .specificMouse: "With specific mice"
+        case .never: "Never"
+        }
+    }
+}
+
 public struct Config: Codable, Equatable {
     public var enabled = true
-    /// When false the app runs invisibly in the background.
-    public var showMenuBarIcon = true
+    public var iconVisibility = IconVisibility.always
+    /// The mice `specificMouse` waits for, by ID; any one of them is enough.
+    public var iconMice: Set<String> = []
+    /// Mice seen so far, so that one can be chosen while it's away.
+    var knownMice: [KnownMouse] = []
     public var iconColor = IconColorMode.standard
     public var batteryThresholds = BatteryThresholds()
     /// The icon always gets a bolt while charging; this adds a color.
@@ -144,7 +179,12 @@ public struct Config: Codable, Equatable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
-        showMenuBarIcon = try values.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? showMenuBarIcon
+        iconVisibility = (try? values.decode(IconVisibility.self, forKey: .iconVisibility))
+            ?? Self.legacyIconVisibility(decoder) ?? iconVisibility
+        iconMice = (try? values.decode(Set<String>.self, forKey: .iconMice)) ?? Self.legacyIconMice(decoder)
+        // Earlier versions saved only names; `AppModel.updateMice` swaps in the ID once that mouse is seen.
+        knownMice = (try? values.decode([KnownMouse].self, forKey: .knownMice))
+            ?? (try? values.decode([String].self, forKey: .knownMice))?.map { KnownMouse(unitID: nil, name: $0) } ?? knownMice
         iconColor = try values.decodeIfPresent(IconColorMode.self, forKey: .iconColor) ?? iconColor
         chargingChangesColor = try values.decodeIfPresent(Bool.self, forKey: .chargingChangesColor)
             ?? Self.legacyChargingChangesColor(decoder) ?? chargingChangesColor
@@ -161,6 +201,20 @@ public struct Config: Codable, Equatable {
         wheel = try values.decodeIfPresent(WheelMode.self, forKey: .wheel)
         thumbWheelReversed = try values.decodeIfPresent(Bool.self, forKey: .thumbWheelReversed)
         mappings = try values.decodeIfPresent([String: ButtonMapping].self, forKey: .mappings) ?? mappings
+    }
+
+    /// Earlier versions allowed a single mouse.
+    private static func legacyIconMice(_ decoder: Decoder) -> Set<String> {
+        enum Key: String, CodingKey { case iconMouse }
+        let name = try? decoder.container(keyedBy: Key.self).decode(String.self, forKey: .iconMouse)
+        return Set([name].compactMap { $0 })
+    }
+
+    /// Earlier versions could only show or hide the icon.
+    private static func legacyIconVisibility(_ decoder: Decoder) -> IconVisibility? {
+        enum Key: String, CodingKey { case showMenuBarIcon }
+        let shown = try? decoder.container(keyedBy: Key.self).decode(Bool.self, forKey: .showMenuBarIcon)
+        return shown.map { $0 ? .always : .never }
     }
 
     /// Earlier versions saved one mode for all colors, as "flash" and then "pulse".
@@ -193,7 +247,16 @@ public struct Config: Codable, Equatable {
     }
 
     /// Whether the battery color thresholds have any effect.
-    var showsBatteryColor: Bool { showMenuBarIcon && iconColor != .standard }
+    var showsBatteryColor: Bool { iconVisibility != .never && iconColor != .standard }
+
+    func showsIcon(connected: Set<String>) -> Bool {
+        switch iconVisibility {
+        case .always: true
+        case .anyMouse: !connected.isEmpty
+        case .specificMouse: iconMice.isEmpty || !iconMice.isDisjoint(with: connected)
+        case .never: false
+        }
+    }
 
     var mousePreferences: MousePreferences {
         MousePreferences(dpi: dpi, wheel: wheel, thumbWheelReversed: thumbWheelReversed)

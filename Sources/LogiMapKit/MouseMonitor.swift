@@ -49,6 +49,8 @@ final class MouseMonitor {
     var onStatus: ((Status) -> Void)?
     var onEvent: ((ButtonSession.Event) -> Void)?
     var onInfo: ((MouseInfo?, Link?) -> Void)?
+    /// All mice in working order; the status only covers one.
+    var onMice: ((Set<KnownMouse>) -> Void)?
     var preferences = MousePreferences()
     /// True when a mouse is present but macOS refuses access without Input Monitoring.
     private(set) var needsInputMonitoring = false
@@ -193,6 +195,10 @@ final class MouseMonitor {
             connection.hub.sessions.first { if case .ready = $0.state { true } else { false } }.map { ($0.info, connection.link) }
         }.first
         onInfo?(ready?.0, ready?.1)
+        onMice?(Set(connections.values.flatMap(\.hub.sessions).compactMap { session in
+            guard case .ready = session.state else { return nil }
+            return KnownMouse(unitID: session.unitID, name: session.name ?? "Logitech mouse")
+        }))
         onStatus?(statuses.max { $0.priority < $1.priority } ?? .searching)
     }
 }

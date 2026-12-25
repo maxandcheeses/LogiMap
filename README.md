@@ -49,7 +49,8 @@ apply to every mouse. What you choose for the mouse is stored in LogiMap and re-
 
 ## Running in the background
 
-Turn off **Show icon in menu bar** to run with no visible icon. Open LogiMap again while it is running
+**Show menu bar icon** can be Always, With any connected mouse, With specific mice, or
+Never, to run with no visible icon. Open LogiMap again while it is running
 to get back to settings, where there is also a Quit button. Turn on **Open at login** to start it
 automatically.
 

@@ -30,20 +30,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     func observeMenuBarIcon() {
-        iconObserver = model.$config.combineLatest(model.$mouse)
-            .sink { [weak self] in self?.updateMenuBarIcon($0, $1) }
+        iconObserver = model.$config.combineLatest(model.$mouse, model.$connectedMice)
+            .sink { [weak self] in self?.updateMenuBarIcon($0, $1, $2) }
         motionObserver = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
             .sink { [weak self] _ in
                 guard let self else { return }
-                updateMenuBarIcon(model.config, model.mouse)
+                updateMenuBarIcon(model.config, model.mouse, model.connectedMice)
             }
     }
 
-    private func updateMenuBarIcon(_ config: Config, _ mouse: MouseInfo?) {
+    private func updateMenuBarIcon(_ config: Config, _ mouse: MouseInfo?, _ connected: Set<String>) {
         pulseTimer?.invalidate()
         pulseTimer = nil
-        guard config.showMenuBarIcon else {
+        guard config.showsIcon(connected: connected) else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
             appearanceObserver = nil
@@ -60,7 +60,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 .map(Self.isDark).removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     guard let self else { return }
-                    updateMenuBarIcon(model.config, model.mouse)
+                    updateMenuBarIcon(model.config, model.mouse, model.connectedMice)
                 }
         }
         let dark = (statusItem?.button?.effectiveAppearance).map(Self.isDark) ?? false

@@ -3,6 +3,11 @@ import SwiftUI
 import XCTest
 @testable import LogiMapKit
 
+/// Lets tests name a mouse that has no ID.
+extension KnownMouse: @retroactive ExpressibleByStringLiteral {
+    public init(stringLiteral name: String) { self.init(unitID: nil, name: name) }
+}
+
 /// Answers HID++ requests the way an MX Master 3 does, with volatile diversion state.
 @MainActor
 private final class FakeMouse {
@@ -16,6 +21,7 @@ private final class FakeMouse {
     var client: HIDPPClient!
     var index: UInt8 = 0xFF
     var dpi = 1000
+    var unitID: [UInt8]? = [0x1A, 0x2B, 0x3C, 0x4D]
     var batteryCapability: [UInt8] = [4, 4, 192, 120, 5]
     var wheel: [UInt8] = [2, 10], thumbReversed = false
     /// Set to answer through a receiver instead of straight to `client`.
@@ -33,7 +39,8 @@ private final class FakeMouse {
         switch (r[2], r[3] >> 4) {
         case (0, 0):
             let feature = UInt16(r[4]) << 8 | UInt16(r[5])
-            params[0] = feature == 0x1B04 ? Self.controls : feature == 0x1D4B ? Self.status : feature == 0x0005 ? 3 : feature == 0x2201 ? 12 : feature == 0x1000 ? 7 : feature == 0x2110 ? 13 : feature == 0x2150 ? 15 : 0
+            params[0] = feature == 0x1B04 ? Self.controls : feature == 0x1D4B ? Self.status : feature == 0x0005 ? 3 : feature == 0x0003 ? (unitID == nil ? 0 : 2) : feature == 0x2201 ? 12 : feature == 0x1000 ? 7 : feature == 0x2110 ? 13 : feature == 0x2150 ? 15 : 0
+        case (2, 0): params.replaceSubrange(0..<5, with: [3] + unitID!)
         case (13, 0): params.replaceSubrange(0..<3, with: wheel + [10])
         case (13, 1):
             if r[4] != 0 { wheel[0] = r[4] }
@@ -95,6 +102,27 @@ final class SessionTests: XCTestCase {
     private func wait(for state: ButtonSession.State) async throws {
         for _ in 0..<200 where states.last != state { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(states.last, state)
+    }
+
+    func testUnitID() async throws {
+        mouse.dropRequests = 2 // a sleepy mouse isn't one without an ID
+        session.configure([.thumb: true])
+        try await wait(for: .ready([:]))
+        XCTAssertEqual(session.unitID, "1A2B3C4D")
+        mouse.unitID = [1, 2, 3, 4]
+        session.linkChanged(up: true, sameDevice: false)
+        for _ in 0..<200 where session.unitID != "01020304" { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(session.unitID, "01020304", "another mouse in the same slot")
+    }
+
+    func testMouseWithoutUnitIDStillWorks() async throws {
+        for id in [nil, [0, 0, 0, 0], [255, 255, 255, 255]] as [[UInt8]?] {
+            mouse.unitID = id
+            states = []
+            session.linkChanged(up: true, sameDevice: false)
+            try await wait(for: .ready([:]))
+            XCTAssertNil(session.unitID)
+        }
     }
 
     func testThumbButtonClickAndSwipe() async throws {
@@ -370,7 +398,7 @@ final class LogicTests: XCTestCase {
         config.threshold = 150
         config[.back].customized = true
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as? [String: Any])
-        XCTAssertNotNil(json.removeValue(forKey: "showMenuBarIcon"))
+        XCTAssertNotNil(json.removeValue(forKey: "iconVisibility"))
         XCTAssertNotNil(json.removeValue(forKey: "desktopMethod"))
         XCTAssertNotNil(json.removeValue(forKey: "batteryThresholds"))
         XCTAssertNotNil(json.removeValue(forKey: "chargingChangesColor"))
@@ -386,14 +414,14 @@ final class LogicTests: XCTestCase {
         delegate.model.config = Config()
         delegate.observeMenuBarIcon()
         XCTAssertNotNil(delegate.statusItem)
-        delegate.model.config.showMenuBarIcon = false
+        delegate.model.config.iconVisibility = .never
         XCTAssertNil(delegate.statusItem)
-        XCTAssertFalse(Config.load().showMenuBarIcon, "choice is remembered")
+        XCTAssertEqual(Config.load().iconVisibility, .never, "choice is remembered")
         // Opening the app again still reaches settings.
         _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         let window = try XCTUnwrap(NSApp.windows.first { $0 is SettingsWindow && $0.isVisible })
         window.close()
-        delegate.model.config.showMenuBarIcon = true
+        delegate.model.config.iconVisibility = .always
         XCTAssertNotNil(delegate.statusItem)
     }
 
@@ -434,9 +462,9 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(config.showsBatteryColor, "standard mode")
         for mode in [IconColorMode.whenLow, .always] {
             config.iconColor = mode
-            config.showMenuBarIcon = true
+            config.iconVisibility = .always
             XCTAssertTrue(config.showsBatteryColor)
-            config.showMenuBarIcon = false
+            config.iconVisibility = .never
             XCTAssertFalse(config.showsBatteryColor, "no icon to color")
         }
     }
@@ -566,14 +594,14 @@ final class LogicTests: XCTestCase {
             RunLoop.main.run(until: .now + 0.3)
             XCTAssertEqual(try boltBrightness(button.image) > 0.6, dark)
         }
-        delegate.model.config.showMenuBarIcon = false
+        delegate.model.config.iconVisibility = .never
         XCTAssertNil(delegate.statusItem)
     }
 
     @MainActor func testSettingsToolbarSwitchesPages() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["UI_TESTS"] == "1")
         var config = Config()
-        config.showMenuBarIcon = false
+        config.iconVisibility = .never
         let model = AppModel(config: config)
         model.link = .unifying
         model.status = .ready("Wireless Mouse MX Master 3", [:])
@@ -582,6 +610,11 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(toolbar.items.map(\.label), ["Buttons", "Mouse", "General", "About"])
         XCTAssertEqual(window.title, "Buttons")
         var heights: [CGFloat] = []
+        model.config.iconVisibility = .specificMouse
+        model.updateMice(["MX Master 3"])
+        model.config.knownMice = ["MX Anywhere 3", "MX Master 3"]
+        model.config.iconMice = ["MX Master 3"]
+        defer { model.config = Config() }
         for item in toolbar.items {
             XCTAssertNotNil(item.image, item.label)
             _ = (item.target as? NSObject)?.perform(item.action, with: item)
@@ -706,7 +739,7 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(delegate.statusItem?.button?.alphaValue, 1, "back to full strength")
         delegate.model.mouse?.charging = false
         XCTAssertNotNil(delegate.pulseTimer)
-        delegate.model.config.showMenuBarIcon = false
+        delegate.model.config.iconVisibility = .never
         XCTAssertNil(delegate.pulseTimer, "no icon, no timer")
         delegate.model.config = Config()
     }
@@ -827,7 +860,7 @@ final class LogicTests: XCTestCase {
         _ = NSApplication.shared
         let delegate = AppDelegate()
         var config = Config()
-        config.showMenuBarIcon = false
+        config.iconVisibility = .never
         delegate.model.config = config
         delegate.model.link = .unifying
         delegate.model.status = .ready("Wireless Mouse MX Master 3", [:])
@@ -871,6 +904,134 @@ final class LogicTests: XCTestCase {
             try XCTUnwrap(picture).write(to: URL(fileURLWithPath: "\(path)-RealMenu-\(name).png"))
         }
         delegate.model.config = Config()
+    }
+
+    func testIconVisibility() throws {
+        var config = Config()
+        func shown(_ mice: String...) -> Bool { config.showsIcon(connected: Set(mice)) }
+        XCTAssertTrue(shown())
+        config.iconVisibility = .anyMouse
+        XCTAssertFalse(shown())
+        XCTAssertTrue(shown("MX Anywhere 3"))
+        config.iconVisibility = .specificMouse
+        XCTAssertTrue(shown(), "stays until a mouse is chosen")
+        config.iconMice = ["MX Master 3"]
+        XCTAssertFalse(shown())
+        XCTAssertFalse(shown("MX Anywhere 3"))
+        XCTAssertTrue(shown("MX Anywhere 3", "MX Master 3"))
+        config.iconMice = ["MX Master 3", "MX Anywhere 3"]
+        XCTAssertTrue(shown("MX Anywhere 3"), "any of them is enough")
+        XCTAssertTrue(shown("MX Master 3"))
+        XCTAssertFalse(shown("MX Ergo"))
+        XCTAssertFalse(shown())
+        XCTAssertEqual(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config)), config)
+        config.iconVisibility = .never
+        XCTAssertFalse(shown("MX Master 3"))
+
+        // One earlier version allowed a single mouse.
+        var single = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Config())) as? [String: Any])
+        single.removeValue(forKey: "iconMice")
+        single["iconMouse"] = "MX Master 3"
+        XCTAssertEqual(try JSONDecoder().decode(Config.self, from: JSONSerialization.data(withJSONObject: single)).iconMice, ["MX Master 3"])
+
+        // Earlier versions had a switch.
+        for (old, new) in [(true, IconVisibility.always), (false, .never)] {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Config())) as? [String: Any])
+            json.removeValue(forKey: "iconVisibility")
+            json["showMenuBarIcon"] = old
+            XCTAssertEqual(try JSONDecoder().decode(Config.self, from: JSONSerialization.data(withJSONObject: json)).iconVisibility, new)
+        }
+    }
+
+    @MainActor func testMiceOfTheSameModelAreSeparate() throws {
+        let model = AppModel(config: Config())
+        defer { model.config = Config() }
+        let home = KnownMouse(unitID: "1A2B3C4D", name: "Wireless Mouse MX Master 3"), work = KnownMouse(unitID: "0102BEEF", name: "MX Master 3")
+        model.config.iconVisibility = .specificMouse
+        model.updateMice([home])
+        XCTAssertEqual(model.config.iconMice, ["1A2B3C4D"])
+        XCTAssertEqual(model.miceToChoose.map(\.label), ["MX Master 3"], "no ID needed for just one")
+        model.updateMice([KnownMouse(unitID: "1A2B3C4D", name: "My mouse")])
+        XCTAssertEqual(model.config.knownMice, [home], "the same mouse over Bluetooth, under another name")
+        model.updateMice([home, work])
+        XCTAssertEqual(model.miceToChoose.map(\.label), ["MX Master 3 (3C4D)", "MX Master 3 (BEEF)"])
+        XCTAssertTrue(model.config.showsIcon(connected: [home.id]))
+        XCTAssertFalse(model.config.showsIcon(connected: [work.id]))
+        XCTAssertEqual(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(model.config)), model.config)
+    }
+
+    @MainActor func testChoiceMadeByNameMovesToTheID() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Config())) as? [String: Any])
+        json["iconVisibility"] = "specificMouse"
+        json["knownMice"] = ["MX Master 3", "MX Ergo"]
+        json["iconMice"] = nil
+        json["iconMouse"] = "MX Master 3"
+        let model = AppModel(config: try JSONDecoder().decode(Config.self, from: JSONSerialization.data(withJSONObject: json)))
+        defer { model.config = Config() }
+        XCTAssertEqual(model.config.knownMice, ["MX Master 3", "MX Ergo"])
+        let mouse = KnownMouse(unitID: "1A2B3C4D", name: "Wireless Mouse MX Master 3")
+        model.updateMice([mouse])
+        XCTAssertEqual(model.config.knownMice, [mouse, "MX Ergo"])
+        XCTAssertEqual(model.config.iconMice, ["1A2B3C4D"])
+    }
+
+    @MainActor func testFirstMouseSeenIsChosen() {
+        let model = AppModel(config: Config())
+        defer { model.config = Config() }
+        model.updateMice(["MX Anywhere 3"])
+        XCTAssertEqual(model.config.iconMice, [], "only matters for specific mice")
+        model.config.knownMice = []
+        model.config.iconVisibility = .specificMouse
+        model.updateMice(["Wireless Mouse MX Master 3"])
+        XCTAssertEqual(model.config.iconMice, ["MX Master 3"])
+        model.updateMice(["MX Anywhere 3"])
+        XCTAssertEqual(model.config.iconMice, ["MX Master 3"], "later mice have to be turned on")
+        model.config.iconMice = []
+        model.updateMice(["MX Master 3"])
+        model.config.knownMice = ["MX Anywhere 2", "MX Ergo", "MX Master 3"]
+        XCTAssertEqual(model.miceToChoose.map(\.label), ["MX Master 3", "MX Anywhere 2", "MX Ergo"], "connected first")
+        XCTAssertEqual(model.miceToChoose.map(\.connected), [true, false, false])
+        XCTAssertEqual(model.config.iconMice, [], "turning them off is respected")
+    }
+
+    @MainActor func testIconComesAndGoesWithTheMouse() throws {
+        guard ProcessInfo.processInfo.environment["UI_TESTS"] != nil else { throw XCTSkip("UI_TESTS not set") }
+        _ = NSApplication.shared
+        let delegate = AppDelegate(), model = delegate.model
+        defer { model.config = Config() }
+        model.goneDelay = .milliseconds(300)
+        model.config = Config()
+        model.config.iconVisibility = .anyMouse
+        delegate.observeMenuBarIcon()
+        func wait(_ seconds: Double) { RunLoop.main.run(until: .now + seconds) }
+        XCTAssertNil(delegate.statusItem)
+        model.updateMice(["Wireless Mouse MX Master 3"])
+        XCTAssertNotNil(delegate.statusItem, "appears at once")
+        XCTAssertEqual(model.config.knownMice, ["MX Master 3"])
+        model.updateMice([])
+        wait(0.1)
+        model.updateMice(["Wireless Mouse MX Master 3"])
+        wait(0.5)
+        XCTAssertNotNil(delegate.statusItem, "a brief dropout doesn't show")
+        model.updateMice([])
+        wait(0.1)
+        XCTAssertNotNil(delegate.statusItem)
+        wait(0.5)
+        XCTAssertNil(delegate.statusItem)
+
+        model.config.iconVisibility = .specificMouse
+        model.config.iconMice = ["MX Master 3"]
+        model.updateMice(["MX Anywhere 3"])
+        XCTAssertNil(delegate.statusItem, "a different mouse")
+        model.updateMice(["MX Anywhere 3", "MX Master 3"])
+        XCTAssertNotNil(delegate.statusItem)
+        model.updateMice(["MX Anywhere 3"])
+        wait(0.5)
+        XCTAssertNil(delegate.statusItem)
+        XCTAssertEqual(Set(model.config.knownMice), ["MX Anywhere 3", "MX Master 3"])
+        // Settings stay reachable without the icon.
+        _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        try XCTUnwrap(NSApp.windows.first { $0 is SettingsWindow && $0.isVisible }).close()
     }
 
     @MainActor func testConnectionNames() {
@@ -958,7 +1119,7 @@ final class LogicTests: XCTestCase {
         var config = Config()
         config[.back].customized = true
         config[.back] = ButtonMapping(customized: true, actions: ["click": .system(.previousDesktop), "up": .openApp(nil)])
-        config.showMenuBarIcon = false
+        config.iconVisibility = .never
         let model = AppModel(config: config)
         model.canListen = false
         model.canControl = false
@@ -985,7 +1146,7 @@ final class LogicTests: XCTestCase {
         let header = try XCTUnwrap(preview.bitmapImageRepForCachingDisplay(in: preview.bounds))
         preview.cacheDisplay(in: preview.bounds, to: header)
         try XCTUnwrap(header.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(path)-Menu.png"))
-        model.config.showMenuBarIcon = true
+        model.config.iconVisibility = .always
         let pages = SettingsView.Tab.allCases.map { ($0.rawValue, AnyView(SettingsView(model: model, tab: $0)), IconColorMode.standard) }
             + [("Icon", AnyView(IconSettings(model: model)), .standard), ("Icon-Color", AnyView(IconSettings(model: model)), .always)]
         for (name, page, iconColor) in pages { for look in [NSAppearance.Name.aqua, .darkAqua] {

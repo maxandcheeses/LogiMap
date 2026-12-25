@@ -107,13 +107,38 @@ struct SettingsView: View {
             if let error = model.loginError {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            Toggle(isOn: $model.config.showMenuBarIcon) {
-                Text("Show icon in menu bar")
-                Text(model.config.showMenuBarIcon
-                    ? "Turn off to run LogiMap only in the background."
-                    : "Running in the background. Open LogiMap again to get back to these settings.")
+            Picker(selection: iconVisibility) {
+                ForEach(IconVisibility.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Show menu bar icon")
+                if model.config.iconVisibility != .always {
+                    Text("While it’s hidden, open LogiMap again to get back to these settings.")
+                }
             }
-            if model.config.showMenuBarIcon {
+            if model.config.iconVisibility == .specificMouse {
+                if model.config.knownMice.isEmpty {
+                    Text("No mouse found yet. Move yours to wake it, and it will appear here.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.miceToChoose, id: \.id) { id, label, connected in
+                        Toggle(isOn: Binding { model.config.iconMice.contains(id) } set: {
+                            if $0 { model.config.iconMice.insert(id) } else { model.config.iconMice.remove(id) }
+                        }) {
+                            Text(label)
+                            if connected {
+                                Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5).foregroundStyle(.green)) Connected now")
+                                    .accessibilityLabel("Connected now")
+                            } else {
+                                Text("Not connected")
+                            }
+                        }
+                    }
+                    if model.config.iconMice.isEmpty {
+                        Text("Turn on at least one mouse. Until then, the icon always shows.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if model.config.iconVisibility != .never {
                 LabeledContent {
                     Button("Customize…") { customizingIcon = true }
                 } label: {
@@ -125,6 +150,18 @@ struct SettingsView: View {
                 Spacer()
                 Button("Quit LogiMap") { NSApp.terminate(nil) }
             }
+        }
+    }
+
+    /// Starts with the connected mouse, so choosing "specific" doesn't hide the icon by surprise.
+    private var iconVisibility: Binding<IconVisibility> {
+        Binding { model.config.iconVisibility } set: {
+            var config = model.config
+            config.iconVisibility = $0
+            if $0 == .specificMouse, config.iconMice.isEmpty {
+                config.iconMice = model.connectedMice.isEmpty ? Set(config.knownMice.map(\.id)) : model.connectedMice
+            }
+            model.config = config
         }
     }
 
