@@ -96,6 +96,15 @@ final class AppModel: ObservableObject {
         return mice.filter(\.connected) + mice.filter { !$0.connected }
     }
 
+    /// Only for a mouse that's away: a connected one would be found again at once.
+    func forgetMouse(_ id: String) {
+        guard !connectedMice.contains(id) else { return }
+        var new = config
+        new.knownMice.removeAll { $0.id == id }
+        new.iconMice.remove(id)
+        config = new
+    }
+
     func stop() { monitor.restore() }
     func retry() { monitor.refresh() }
     func refreshMouse() { monitor.refreshInfo() }

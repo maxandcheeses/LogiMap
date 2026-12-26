@@ -975,6 +975,25 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(model.config.iconMice, ["1A2B3C4D"])
     }
 
+    @MainActor func testForgettingAMouse() {
+        let model = AppModel(config: Config())
+        defer { model.config = Config() }
+        let here = KnownMouse(unitID: "1A2B3C4D", name: "MX Master 3"), away = KnownMouse(unitID: "0102BEEF", name: "MX Master 3")
+        model.config.iconVisibility = .specificMouse
+        model.config.knownMice = [here, away]
+        model.config.iconMice = [here.id, away.id]
+        model.updateMice([here])
+        model.forgetMouse(here.id)
+        XCTAssertEqual(model.config.knownMice, [here, away], "a connected mouse would only come back")
+        model.forgetMouse(away.id)
+        XCTAssertEqual(model.config.knownMice, [here])
+        XCTAssertEqual(model.config.iconMice, [here.id])
+        XCTAssertEqual(model.miceToChoose.map(\.label), ["MX Master 3"], "no twin left to tell apart")
+        model.updateMice([here, away])
+        XCTAssertEqual(model.config.knownMice, [here, away], "found again")
+        XCTAssertEqual(model.config.iconMice, [here.id], "but not turned on")
+    }
+
     @MainActor func testFirstMouseSeenIsChosen() {
         let model = AppModel(config: Config())
         defer { model.config = Config() }

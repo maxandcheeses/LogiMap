@@ -120,9 +120,21 @@ struct SettingsView: View {
                     Text("No mouse found yet. Move yours to wake it, and it will appear here.").foregroundStyle(.secondary)
                 } else {
                     ForEach(model.miceToChoose, id: \.id) { id, label, connected in
-                        Toggle(isOn: Binding { model.config.iconMice.contains(id) } set: {
-                            if $0 { model.config.iconMice.insert(id) } else { model.config.iconMice.remove(id) }
-                        }) {
+                        LabeledContent {
+                            HStack(spacing: 12) {
+                                if !connected {
+                                    Button { model.forgetMouse(id) } label: { Image(systemName: "minus.circle") }
+                                        .buttonStyle(.borderless)
+                                        .help("Forget this mouse. It comes back if you connect it again.")
+                                        .accessibilityLabel("Forget \(label)")
+                                }
+                                Toggle(label, isOn: Binding { model.config.iconMice.contains(id) } set: {
+                                    if $0 { model.config.iconMice.insert(id) } else { model.config.iconMice.remove(id) }
+                                })
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                            }
+                        } label: {
                             Text(label)
                             if connected {
                                 Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5).foregroundStyle(.green)) Connected now")
